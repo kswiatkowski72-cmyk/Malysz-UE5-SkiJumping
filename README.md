@@ -21,3 +21,7 @@ Otwarty prototyp gry o skokach narciarskich inspirowany kultowym Deluxe Ski Jump
 2. Kliknij prawym przyciskiem myszy na `malysz1.uproject` -> **Generate Visual Studio project files**.
 3. Otwórz projekt w **Unreal Engine 5.1** i skompiluj kod.
 4. Kod fizyki i skoczni znajduje się w folderze `Source/malysz1/`. Modyfikuj do woli!
+
+Sterowanie nowe funkcje:
+• Strzałki Góra / Dół – wybór belki startowej (1–15) z automatyczną rekompensatą punktową.
+• TAB – wyświetlenie tabeli wyników TOP 5.
