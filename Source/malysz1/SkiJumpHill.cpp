@@ -10,8 +10,8 @@ ASkiJumpHill::ASkiJumpHill()
 	RootScene = CreateDefaultSubobject<USceneComponent>(TEXT("RootScene"));
 	RootComponent = RootScene;
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMeshAsset(TEXT("/Engine/BasicShapes/Cube.Cube"));
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> BaseMatAsset(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	 static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMeshAsset(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	 static ConstructorHelpers::FObjectFinder<UMaterialInterface> BaseMatAsset(TEXT("/Game/M_Snieg.M_Snieg"));
 	if (BaseMatAsset.Succeeded())
 	{
 		BaseMaterial = BaseMatAsset.Object;
