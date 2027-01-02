@@ -51,6 +51,11 @@ public:
 	void GateUp();
 	void GateDown();
 	void UpdateGatePosition();
+	void ToggleDemoMode();
+	void SwitchHill();
+	void ReturnToMainMenu();
+	void SaveRecordsToDisk();
+	void LoadRecordsFromDisk();
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	UStaticMeshComponent* JumperMesh;
@@ -65,13 +70,16 @@ public:
 	UStaticMeshComponent* RightSkiMesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	UStaticMeshComponent* StartGateMesh; // Fizyczna belka startowa
+	UStaticMeshComponent* StartGateMesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	UStaticMeshComponent* TrafficLightMesh;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Physics")
 	float Gravity = 980.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Physics")
-	float JumpForce = 420.0f;
+	float JumpForce = 330.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Physics")
 	float PitchSensitivity = 75.0f;
@@ -85,7 +93,6 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "Physics")
 	float CurrentPitchAngle = 0.0f;
 
-	// Pozycja najwy¿szej belki (nr 15) oraz aktualny numer belki (1-15)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Gate")
 	FVector TopGateLocation;
 
@@ -99,15 +106,49 @@ public:
 	float JumpDistanceMeters = 0.0f;
 
 	UPROPERTY(BlueprintReadOnly, Category = "Physics")
-	float CurrentWind = 0.0f;
+	float WindTop = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Physics")
+	float WindMid = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Physics")
+	float WindBottom = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Gate")
+	bool bGreenLight = true;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Demo")
+	bool bIsDemoMode = false;
+
+	UPROPERTY(BlueprintReadOnly, Category = "WorldCup")
+	int32 CurrentRound = 1;
+
+	UPROPERTY(BlueprintReadOnly, Category = "WorldCup")
+	float Round1Distance = 0.0f;
+
+	UPROPERTY(BlueprintReadOnly, Category = "WorldCup")
+	float Round1Points = 0.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Scoring")
+	FString CurrentPlayerName = TEXT("Ty (Malysz)");
 
 	UPROPERTY(BlueprintReadOnly, Category = "Scoring")
+	
 	TArray<FJumpRecord> Leaderboard;
 
 	bool bTelemarkPrepared = false;
-	bool bIsGrounded = false; // Czy skoczek dotyka rozbiegu
+	bool bIsGrounded = false;
+	bool bCurrentHillIsMammoth = false;
 
 private:
 	UPROPERTY()
 	UMaterialInterface* BaseMaterial;
+
+	UPROPERTY()
+	UMaterialInstanceDynamic* TrafficLightMat;
+
+	float WindTimer = 0.0f;
+	float DemoReactionTimer = 0.0f;
+	void UpdateWindAndLight();
 };
+

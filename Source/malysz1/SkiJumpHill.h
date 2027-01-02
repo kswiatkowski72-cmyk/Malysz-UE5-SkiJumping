@@ -12,6 +12,9 @@ class MALYSZ1_API ASkiJumpHill : public AActor
 public:
 	ASkiJumpHill();
 
+	UFUNCTION(BlueprintCallable, Category = "SkiHill")
+	void SetHillSize(bool bMammoth);
+
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
 
@@ -40,7 +43,12 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "SkiHill")
 	UStaticMeshComponent* HSLineMesh;
 
+	// Ptaszek w panelu Details: odznaczony = K-120 (Zakopane), zaznaczony = K-200 (Planica)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SkiHill")
+	bool bIsMammothHill = false;
+
 private:
 	UPROPERTY()
 	UMaterialInterface* BaseMaterial;
 };
+

@@ -1,8 +1,12 @@
 #include "SkiJumper.h"
+#include "SkiSaveGame.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/InputComponent.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Kismet/GameplayStatics.h"
+#include "SkiJumpHill.h"
+#include "GameFramework/PlayerController.h"
 
 ASkiJumper::ASkiJumper()
 {
@@ -43,12 +47,18 @@ ASkiJumper::ASkiJumper()
 	RightSkiMesh->SetRelativeLocation(FVector(35.0f, 22.0f, -48.0f));
 	RightSkiMesh->SetRelativeScale3D(FVector(6.2f, 0.24f, 0.04f));
 	RightSkiMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	// 5. Fizyczna belka startowa pod siedzeniem skoczka
+
 	StartGateMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("StartGateMesh"));
-	StartGateMesh->SetupAttachment(RootComponent); // Tymczasowo podpiêta, od³¹czymy j¹ w BeginPlay
+	StartGateMesh->SetupAttachment(RootComponent);
 	if (CubeAsset.Succeeded()) StartGateMesh->SetStaticMesh(CubeAsset.Object);
 	StartGateMesh->SetRelativeScale3D(FVector(0.3f, 2.5f, 0.25f));
 	StartGateMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+	TrafficLightMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("TrafficLightMesh"));
+	TrafficLightMesh->SetupAttachment(RootComponent);
+	if (SphereAsset.Succeeded()) TrafficLightMesh->SetStaticMesh(SphereAsset.Object);
+	TrafficLightMesh->SetRelativeScale3D(FVector(0.8f, 0.8f, 0.8f));
+	TrafficLightMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 }
 
 void ASkiJumper::OnConstruction(const FTransform& Transform)
@@ -57,7 +67,7 @@ void ASkiJumper::OnConstruction(const FTransform& Transform)
 
 	if (!BaseMaterial) return;
 
-	auto SetMeshColor = [&](UStaticMeshComponent* Mesh, FLinearColor Color)
+	auto SetMeshColor = [&](UStaticMeshComponent* Mesh, FLinearColor Color) -> UMaterialInstanceDynamic*
 		{
 			if (Mesh)
 			{
@@ -65,8 +75,10 @@ void ASkiJumper::OnConstruction(const FTransform& Transform)
 				if (DynMat)
 				{
 					DynMat->SetVectorParameterValue(TEXT("Color"), Color);
+					return DynMat;
 				}
 			}
+			return nullptr;
 		};
 
 	SetMeshColor(JumperMesh, FLinearColor(0.85f, 0.05f, 0.05f, 1.0f));
@@ -74,48 +86,149 @@ void ASkiJumper::OnConstruction(const FTransform& Transform)
 	SetMeshColor(LeftSkiMesh, FLinearColor(1.0f, 0.8f, 0.05f, 1.0f));
 	SetMeshColor(RightSkiMesh, FLinearColor(1.0f, 0.8f, 0.05f, 1.0f));
 	SetMeshColor(StartGateMesh, FLinearColor(1.0f, 0.4f, 0.0f, 1.0f));
+	TrafficLightMat = SetMeshColor(TrafficLightMesh, FLinearColor(0.0f, 1.0f, 0.0f, 1.0f));
 }
+
+void ASkiJumper::SaveRecordsToDisk()
+{
+	FString SlotName = bCurrentHillIsMammoth ? TEXT("PlanicaRecordsSlot") : TEXT("ZakopaneRecordsSlot");
+	USkiSaveGame* SaveGameInstance = Cast<USkiSaveGame>(UGameplayStatics::CreateSaveGameObject(USkiSaveGame::StaticClass()));
+	if (SaveGameInstance)
+	{
+		SaveGameInstance->SavedLeaderboard = Leaderboard;
+		UGameplayStatics::SaveGameToSlot(SaveGameInstance, SlotName, 0);
+	}
+}
+
+void ASkiJumper::LoadRecordsFromDisk()
+
+
+//void ASkiJumper::LoadRecordsFromDisk()
+{
+	// 1. Wczytujemy imiê gracza z dedykowanego slotu profilu
+	if (UGameplayStatics::DoesSaveGameExist(TEXT("PlayerProfileSlot"), 0))
+	{
+		USkiSaveGame* ProfileGame = Cast<USkiSaveGame>(UGameplayStatics::LoadGameFromSlot(TEXT("PlayerProfileSlot"), 0));
+		if (ProfileGame && !ProfileGame->SavedPlayerName.IsEmpty())
+		{
+			CurrentPlayerName = ProfileGame->SavedPlayerName;
+		}
+	}
+
+	// 2. Wczytujemy tabelê wyników dla aktualnej skoczni
+	FString SlotName = bCurrentHillIsMammoth ? TEXT("PlanicaRecordsSlot") : TEXT("ZakopaneRecordsSlot");
+	if (UGameplayStatics::DoesSaveGameExist(SlotName, 0))
+	{
+		USkiSaveGame* LoadedGame = Cast<USkiSaveGame>(UGameplayStatics::LoadGameFromSlot(SlotName, 0));
+		if (LoadedGame && LoadedGame->SavedLeaderboard.Num() > 0)
+		{
+			Leaderboard = LoadedGame->SavedLeaderboard;
+			return;
+		}
+	}
+
+	Leaderboard.Empty();
+	if (bCurrentHillIsMammoth)
+	{
+		Leaderboard.Add({ TEXT("R. Kranjec"), 232.0f, 438.5f });
+		Leaderboard.Add({ TEXT("P. Prevc"), 228.5f, 429.0f });
+		Leaderboard.Add({ TEXT("S. Kraft"), 224.0f, 418.2f });
+		Leaderboard.Add({ TEXT("K. Stoch"), 219.5f, 409.6f });
+	}
+	else
+	{
+		Leaderboard.Add({ TEXT("S. Hannawald"), 132.5f, 268.4f });
+		Leaderboard.Add({ TEXT("J. Ahonen"), 129.0f, 259.2f });
+		Leaderboard.Add({ TEXT("M. Schmitt"), 125.5f, 248.6f });
+		Leaderboard.Add({ TEXT("K. Stoch"), 123.0f, 241.0f });
+	}
+}
+
 
 void ASkiJumper::BeginPlay()
 {
 	Super::BeginPlay();
-	// Pozycja postawiona na mapie to najwy¿sza belka nr 15
-	TopGateLocation = GetActorLocation();
-	StartGateMesh->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
 
-	Leaderboard.Add({ TEXT("S. Hannawald"), 126.5f, 128.2f });
-	Leaderboard.Add({ TEXT("J. Ahonen"), 121.0f, 118.8f });
-	Leaderboard.Add({ TEXT("M. Schmitt"), 115.5f, 108.4f });
-	Leaderboard.Add({ TEXT("K. Stoch"), 110.0f, 99.0f });
+	ASkiJumpHill* FoundHill = Cast<ASkiJumpHill>(UGameplayStatics::GetActorOfClass(GetWorld(), ASkiJumpHill::StaticClass()));
+	if (FoundHill && FoundHill->InrunSlopeMesh)
+	{
+		bCurrentHillIsMammoth = FoundHill->bIsMammothHill;
+		FVector InrunCenter = FoundHill->InrunSlopeMesh->GetComponentLocation();
 
+		if (bCurrentHillIsMammoth)
+		{
+			TopGateLocation = InrunCenter + FVector(-4350.0f, 0.0f, 3220.0f);
+			//TopGateLocation = InrunCenter + FVector(-4600.0f, 0.0f, 3400.0f);
+		}
+		else
+		{
+			TopGateLocation = InrunCenter + FVector(-3100.0f, 0.0f, 2350.0f);
+		}
+	}
+	else
+	{
+		TopGateLocation = FVector(-6700.0f, 0.0f, 4800.0f);
+	}
+
+	if (StartGateMesh) StartGateMesh->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+	if (TrafficLightMesh) TrafficLightMesh->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+
+	// Wymuszenie przejêcia myszki i klawiatury w samodzielnym pliku .exe (Shipping)
+	if (APlayerController* PC = Cast<APlayerController>(GetController()))
+	{
+		FInputModeGameOnly InputMode;
+		PC->SetInputMode(InputMode);
+		PC->bShowMouseCursor = false;
+	}
+
+	LoadRecordsFromDisk();
 	RestartJump();
 }
 
 void ASkiJumper::UpdateGatePosition()
 {
-	// Obliczamy pozycjê na rozbiegu dla wybranej belki (15 = najwy¿ej, 1 = najni¿ej)
-	// Rozbieg ma nachylenie 35 stopni, ka¿da belka przesuwa skoczka o 250 cm wzd³u¿ toru
 	int32 StepsDown = 15 - CurrentGate;
 	float SlopeAngleRad = FMath::DegreesToRadians(35.0f);
-	float StepDistance = 250.0f;
+	float StepDistance = bCurrentHillIsMammoth ? 210.0f : 160.0f;
 
-	FVector Offset;
-	Offset.X = StepsDown * StepDistance * FMath::Cos(SlopeAngleRad);
-	Offset.Y = 0.0f;
-	Offset.Z = -StepsDown * StepDistance * FMath::Sin(SlopeAngleRad);
+	FVector TargetPos;
+	TargetPos.X = TopGateLocation.X + (StepsDown * StepDistance * FMath::Cos(SlopeAngleRad));
+	TargetPos.Y = TopGateLocation.Y;
+	TargetPos.Z = TopGateLocation.Z - (StepsDown * StepDistance * FMath::Sin(SlopeAngleRad));
 
-	SetActorLocation(TopGateLocation + Offset);
+	SetActorLocation(TargetPos);
+
 	if (StartGateMesh)
 	{
-		StartGateMesh->SetWorldLocation(TopGateLocation + Offset + FVector(-30.0f, 0.0f, -20.0f));
+		StartGateMesh->SetWorldLocation(TargetPos + FVector(-20.0f, 0.0f, -15.0f));
 		StartGateMesh->SetWorldRotation(FRotator(-35.0f, 0.0f, 0.0f));
 	}
+	if (TrafficLightMesh)
+	{
+		TrafficLightMesh->SetWorldScale3D(FVector(0.6f, 0.6f, 0.6f));
+		TrafficLightMesh->SetWorldLocation(TargetPos + FVector(120.0f, -220.0f, 40.0f));
+	}
+}
 
+void ASkiJumper::UpdateWindAndLight()
+{
+	WindTop = FMath::Clamp(WindTop + FMath::FRandRange(-0.8f, 0.8f), -3.5f, 4.0f);
+	WindMid = FMath::Clamp(WindMid + FMath::FRandRange(-0.9f, 0.9f), -3.5f, 4.0f);
+	WindBottom = FMath::Clamp(WindBottom + FMath::FRandRange(-1.0f, 1.0f), -3.5f, 4.0f);
+
+	float AverageWind = (WindTop + WindMid + WindBottom) / 3.0f;
+	bGreenLight = (AverageWind >= -2.2f && AverageWind <= 2.8f);
+
+	if (TrafficLightMat)
+	{
+		FLinearColor LightColor = bGreenLight ? FLinearColor(0.0f, 1.0f, 0.0f, 1.0f) : FLinearColor(1.0f, 0.0f, 0.0f, 1.0f);
+		TrafficLightMat->SetVectorParameterValue(TEXT("Color"), LightColor);
+	}
 }
 
 void ASkiJumper::GateUp()
 {
-	if (CurrentState == EJumperState::OnGate && CurrentGate < 15)
+	if (CurrentState == EJumperState::OnGate && CurrentGate < 15 && !bIsDemoMode)
 	{
 		CurrentGate++;
 		UpdateGatePosition();
@@ -124,11 +237,30 @@ void ASkiJumper::GateUp()
 
 void ASkiJumper::GateDown()
 {
-	if (CurrentState == EJumperState::OnGate && CurrentGate > 1)
+	if (CurrentState == EJumperState::OnGate && CurrentGate > 1 && !bIsDemoMode)
 	{
 		CurrentGate--;
 		UpdateGatePosition();
 	}
+}
+
+void ASkiJumper::ToggleDemoMode()
+{
+	bIsDemoMode = !bIsDemoMode;
+	DemoReactionTimer = 1.5f;
+	if (GEngine)
+	{
+		FString Msg = bIsDemoMode ? TEXT("WLACZONO TRYB DEMO (Komputer skacze sam - nacisnij D aby przejac kontrole)") : TEXT("WYLACZONO TRYB DEMO (Sterowanie reczne)");
+		GEngine->AddOnScreenDebugMessage(-1, 4.0f, FColor::Magenta, Msg);
+	}
+	if (bIsDemoMode && CurrentState == EJumperState::Landed)
+	{
+		RestartJump();
+	}
+}
+void ASkiJumper::ReturnToMainMenu()
+{
+	UGameplayStatics::OpenLevel(this, FName(TEXT("MainMenu")));
 }
 
 void ASkiJumper::RestartJump()
@@ -139,111 +271,162 @@ void ASkiJumper::RestartJump()
 	JumpDistanceMeters = 0.0f;
 	bTelemarkPrepared = false;
 	bIsGrounded = false;
+	DemoReactionTimer = 1.5f;
 
 	SetActorRotation(FRotator(-35.0f, 0.0f, 0.0f));
 	if (LeftSkiMesh) LeftSkiMesh->SetRelativeRotation(FRotator::ZeroRotator);
 	if (RightSkiMesh) RightSkiMesh->SetRelativeRotation(FRotator::ZeroRotator);
 
 	UpdateGatePosition();
-	CurrentWind = FMath::FRandRange(-3.0f, 3.5f);
+
+	WindTop = FMath::FRandRange(-2.5f, 3.0f);
+	WindMid = FMath::FRandRange(-2.5f, 3.0f);
+	WindBottom = FMath::FRandRange(-2.5f, 3.0f);
+	UpdateWindAndLight();
 }
 
 void ASkiJumper::ShowLeaderboard()
 {
 	if (!GEngine) return;
 
-	GEngine->AddOnScreenDebugMessage(10, 12.0f, FColor::Orange, TEXT("=== TABELA WYNIKOW (TOP 5) ==="));
+	FString HillTitle = bCurrentHillIsMammoth ? TEXT("=== PLANICA K-200 - KLASYFIKACJA (TOP 5) ===") : TEXT("=== ZAKOPANE K-120 - KLASYFIKACJA (TOP 5) ===");
+	GEngine->AddOnScreenDebugMessage(10, 12.0f, FColor::Orange, HillTitle);
+
 	int32 MaxRows = FMath::Min(5, Leaderboard.Num());
 	for (int32 i = 0; i < MaxRows; i++)
 	{
-		FString RowText = FString::Printf(TEXT("%d. %s - %.1f m (%.1f pkt)"),
+		FString RowText = FString::Printf(TEXT("%d. %s - Najdluzszy: %.1f m | Suma: %.1f pkt"),
 			i + 1, *Leaderboard[i].PlayerName, Leaderboard[i].Distance, Leaderboard[i].TotalPoints);
-		FColor RowColor = (Leaderboard[i].PlayerName.Contains(TEXT("Ty"))) ? FColor::Green : FColor::White;
+		FColor RowColor = (Leaderboard[i].PlayerName.Contains(TEXT("Ty")) || Leaderboard[i].PlayerName.Contains(TEXT("DEMO"))) ? FColor::Green : FColor::White;
 		GEngine->AddOnScreenDebugMessage(11 + i, 12.0f, RowColor, RowText);
 	}
 }
-
 void ASkiJumper::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
-
-	// 1. Stan: Siedzenie na belce startowej
 	if (CurrentState == EJumperState::OnGate)
 	{
+		WindTimer += DeltaTime;
+		if (WindTimer >= 1.2f)
+		{
+			WindTimer = 0.0f;
+			UpdateWindAndLight();
+		}
+		if (bIsDemoMode && bGreenLight)
+		{
+			DemoReactionTimer -= DeltaTime;
+			if (DemoReactionTimer <= 0.0f)
+			{
+				ActionPressed();
+			}
+		}
 		if (GEngine)
 		{
-			FString WindDirection = (CurrentWind >= 0.0f) ? TEXT("pod narty") : TEXT("w plecy");
-			GEngine->AddOnScreenDebugMessage(1, 0.0f, FColor::Yellow,
-				FString::Printf(TEXT("BELKA: %d / 15 (Strzalki Gora/Dol = zmiana) | Wiatr: %.1f m/s (%s) | SPACJA = START!"),
-					CurrentGate, FMath::Abs(CurrentWind), *WindDirection));
+			FString LightStatus = bGreenLight ? TEXT("[ZIELONE]") : TEXT("[CZERWONE - CZEKAJ]");
+			FColor StatusColor = bGreenLight ? FColor::Green : FColor::Red;
+			FString ModePrefix = bIsDemoMode ? TEXT("[DEMO] ") : TEXT("");
+			FString HillName = bCurrentHillIsMammoth ? TEXT("PLANICA K-200") : TEXT("ZAKOPANE K-120");
+			GEngine->AddOnScreenDebugMessage(1, 0.0f, StatusColor,
+				FString::Printf(TEXT("%s[%s] SERIA %d/2 | %s | Belka: %d/15 | Wiatr: %.1f / %.1f / %.1f m/s | D = Demo"),
+					*ModePrefix, *HillName, CurrentRound, *LightStatus, CurrentGate, WindTop, WindMid, WindBottom));
 		}
-		return; // Skoczek stoi nieruchomo na belce do czasu wciœniêcia Spacji!
+		return;
 	}
-
-	// 2. Stan: Zjazd po rozbiegu
 	if (CurrentState == EJumperState::InRun)
 	{
-		// Przyspieszanie wzd³u¿ toru (maksymalna prêdkoœæ zale¿na od oporu powietrza)
-		if (Velocity.X < 2600.0f)
+		float MaxRunSpeed = bCurrentHillIsMammoth ? 2800.0f : 2250.0f;
+		if (Velocity.X < MaxRunSpeed)
 		{
 			Velocity.X += 480.0f * DeltaTime;
 		}
-		// Ograniczona grawitacja dociskaj¹ca do toru (zapobiega wystrzeleniu w kosmos)
-		Velocity.Z = FMath::Max(Velocity.Z - Gravity * DeltaTime, -1200.0f);
-
+		Velocity.Z = -1800.0f;
+		if (bIsDemoMode && bIsGrounded)
+		{
+			FHitResult EdgeCheck;
+			FVector LookAheadStart = GetActorLocation() + FVector(120.0f, 0.0f, 100.0f);
+			FVector LookAheadEnd = LookAheadStart - FVector(0.0f, 0.0f, 300.0f);
+			FCollisionQueryParams Params;
+			Params.AddIgnoredActor(this);
+			if (!GetWorld()->LineTraceSingleByChannel(EdgeCheck, LookAheadStart, LookAheadEnd, ECC_WorldStatic, Params))
+			{
+				// W trybie DEMO wywo³ujemy bezpoœrednio logikê wybicia
+				CurrentState = EJumperState::InFlight;
+				TakeoffLocation = GetActorLocation();
+				CurrentPitchAngle = -15.0f;
+				Velocity.Z = JumpForce;
+				if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 2.f, FColor::Yellow, TEXT("WYBICIE (DEMO)!"));
+			}
+		}
 		float SpeedKmh = (Velocity.Size() / 100.0f) * 3.6f;
 		if (GEngine)
 		{
 			GEngine->AddOnScreenDebugMessage(1, 0.0f, FColor::White,
-				FString::Printf(TEXT("Belka: %d | Predkosc na najezdzie: %.1f km/h | SPACJA = WYBICIE"), CurrentGate, SpeedKmh));
+				FString::Printf(TEXT("Seria %d/2 | Belka: %d | Predkosc: %.1f km/h | SPACJA = WYBICIE"), CurrentRound, CurrentGate, SpeedKmh));
 		}
 	}
-	// 3. Stan: Lot w powietrzu
 	else if (CurrentState == EJumperState::InFlight)
 	{
-		float OptimalAngle = -18.0f;
-		float AngleDifference = FMath::Abs(CurrentPitchAngle - OptimalAngle);
-
-		float LiftMultiplier = FMath::Clamp(1.0f - (AngleDifference / 45.0f), 0.1f, 1.0f);
-		float WindBonus = CurrentWind * 45.0f;
-		float LiftForce = (Velocity.X * 0.28f * LiftMultiplier) + WindBonus;
-
-		Velocity.Z += (LiftForce - Gravity * 0.85f) * DeltaTime;
-		Velocity.X -= (140.0f * (1.0f - LiftMultiplier * 0.4f)) * DeltaTime;
-
-		FRotator NewRotation = FRotator(CurrentPitchAngle - 45.0f, 0.0f, 0.0f);
-		SetActorRotation(NewRotation);
-
-		if (LeftSkiMesh) LeftSkiMesh->SetRelativeRotation(FRotator(35.0f, -16.0f, 0.0f));
-		if (RightSkiMesh) RightSkiMesh->SetRelativeRotation(FRotator(35.0f, 16.0f, 0.0f));
-
 		float DistanceCm = FVector::Dist(TakeoffLocation, GetActorLocation());
 		JumpDistanceMeters = DistanceCm / 100.0f;
-
+		float ActiveWind = WindTop;
+		if (JumpDistanceMeters > 80.0f) ActiveWind = WindBottom;
+		else if (JumpDistanceMeters > 35.0f) ActiveWind = WindMid;
+		if (bIsDemoMode)
+		{
+			FHitResult GroundDistHit;
+			FVector DownStart = GetActorLocation();
+			FVector DownEnd = DownStart - FVector(0.0f, 0.0f, 350.0f);
+			FCollisionQueryParams Params;
+			Params.AddIgnoredActor(this);
+			if (GetWorld()->LineTraceSingleByChannel(GroundDistHit, DownStart, DownEnd, ECC_WorldStatic, Params) && JumpDistanceMeters > 20.0f)
+			{
+				if (!bTelemarkPrepared)
+				{
+					CurrentPitchAngle = -5.0f;
+					bTelemarkPrepared = true;
+				}
+			}
+			else
+			{
+				CurrentPitchAngle = FMath::FInterpTo(CurrentPitchAngle, -18.0f, DeltaTime, 4.0f);
+			}
+		}
+		float OptimalAngle = -18.0f;
+		float AngleDifference = FMath::Abs(CurrentPitchAngle - OptimalAngle);
+		float LiftMultiplier = FMath::Clamp(1.0f - (AngleDifference / 45.0f), 0.1f, 1.0f);
+		float WindBonus = ActiveWind * 35.0f;
+		float LiftForce = (Velocity.X * 0.21f * LiftMultiplier) + WindBonus;
+		Velocity.Z += (LiftForce - Gravity * 0.90f) * DeltaTime;
+		Velocity.X -= (165.0f * (1.0f - LiftMultiplier * 0.4f)) * DeltaTime;
+		FRotator NewRotation = FRotator(CurrentPitchAngle - 45.0f, 0.0f, 0.0f);
+		SetActorRotation(NewRotation);
+		if (LeftSkiMesh) LeftSkiMesh->SetRelativeRotation(FRotator(35.0f, -16.0f, 0.0f));
+		if (RightSkiMesh) RightSkiMesh->SetRelativeRotation(FRotator(35.0f, 16.0f, 0.0f));
 		if (GEngine)
 		{
 			GEngine->AddOnScreenDebugMessage(1, 0.0f, FColor::Cyan,
-				FString::Printf(TEXT("Kat: %.1f | Odleglosc: %.1f m"), CurrentPitchAngle, JumpDistanceMeters));
+				FString::Printf(TEXT("Seria %d/2 | Kat: %.1f | Odleglosc: %.1f m | Wiatr: %.1f m/s"), CurrentRound, CurrentPitchAngle, JumpDistanceMeters, ActiveWind));
 		}
 	}
-
-	// Wykonanie ruchu i sprawdzenie kontaktu z pod³o¿em
+	else if (CurrentState == EJumperState::Landed && bIsDemoMode)
+	{
+		DemoReactionTimer -= DeltaTime;
+		if (DemoReactionTimer <= 0.0f)
+		{
+			RestartJump();
+		}
+	}
 	FHitResult Hit;
 	AddActorWorldOffset(Velocity * DeltaTime, true, &Hit);
-
 	if (Hit.bBlockingHit)
 	{
-		bIsGrounded = true; // Narty dotykaj¹ nawierzchni!
-
+		bIsGrounded = true;
 		if (CurrentState == EJumperState::InRun)
 		{
-			// Œlizg po powierzchni rozbiegu z blokad¹ przed przypadkowym podskokiem
 			FVector SlideVector = FVector::VectorPlaneProject(Velocity * DeltaTime, Hit.Normal);
 			SlideVector.Z = FMath::Min(SlideVector.Z, 0.0f);
 			AddActorWorldOffset(SlideVector, true);
 			Velocity.Z = -150.0f;
-
-			// Automatyczne dopasowanie k¹ta pochylenia sylwetki do nachylenia rozbiegu lub progu!
 			float SurfacePitch = Hit.Normal.Rotation().Pitch - 90.0f;
 			SetActorRotation(FRotator(SurfacePitch, 0.0f, 0.0f));
 		}
@@ -251,44 +434,70 @@ void ASkiJumper::Tick(float DeltaTime)
 		{
 			CurrentState = EJumperState::Landed;
 			Velocity = FVector::ZeroVector;
-
+			DemoReactionTimer = 3.5f;
 			SetActorRotation(FRotator(-35.0f, 0.0f, 0.0f));
 			if (LeftSkiMesh) LeftSkiMesh->SetRelativeRotation(FRotator::ZeroRotator);
 			if (RightSkiMesh) RightSkiMesh->SetRelativeRotation(FRotator::ZeroRotator);
-
-			// Punkty: im ni¿sza belka, tym wiêksza rekompensata (+1.5 pkt za ka¿d¹ belkê poni¿ej 15)!
+			float KPoint = bCurrentHillIsMammoth ? 200.0f : 120.0f;
+			float BasePoints = bCurrentHillIsMammoth ? 120.0f : 60.0f;
+			float MeterValue = bCurrentHillIsMammoth ? 1.2f : 1.8f;
 			float GateBonus = (15 - CurrentGate) * 1.5f;
 			float StylePoints = bTelemarkPrepared ? 55.5f : 48.0f;
-			float Points = 60.0f + ((JumpDistanceMeters - 120.0f) * 1.8f) + StylePoints + GateBonus;
-			Points = FMath::Max(0.0f, Points);
-
-			Leaderboard.Add({ TEXT("Ty (Malysz)"), JumpDistanceMeters, Points });
-			Leaderboard.Sort([](const FJumpRecord& A, const FJumpRecord& B) {
-				return A.TotalPoints > B.TotalPoints;
-				});
-
-			if (GEngine)
+			float JumpPoints = FMath::Max(0.0f, BasePoints + ((JumpDistanceMeters - KPoint) * MeterValue) + StylePoints + GateBonus);
+			FString LandingType = bTelemarkPrepared ? TEXT("TELEMARK!") : TEXT("Na dwie nogi");
+			if (CurrentRound == 1)
 			{
-				FString LandingType = bTelemarkPrepared ? TEXT("TELEMARK!") : TEXT("Na dwie nogi");
-				GEngine->AddOnScreenDebugMessage(-1, 15.0f, FColor::Green,
-					FString::Printf(TEXT("WYLADOWANO (%s): %.1f m | Nota: %.1f pkt (Belka %d) | R = Powrot na belke"),
-						*LandingType, JumpDistanceMeters, Points, CurrentGate));
+				Round1Distance = JumpDistanceMeters;
+				Round1Points = JumpPoints;
+				CurrentRound = 2;
+				if (GEngine)
+				{
+					GEngine->AddOnScreenDebugMessage(-1, 15.0f, FColor::Yellow,
+						FString::Printf(TEXT("1. SERIA (%s): %.1f m (%.1f pkt) | Wcisnij R aby przejsc do 2. SERII!"),
+							*LandingType, JumpDistanceMeters, JumpPoints));
+				}
+			}
+			else
+			{
+				float TotalCompetitionPoints = Round1Points + JumpPoints;
+				float BestDistance = FMath::Max(Round1Distance, JumpDistanceMeters);
+				//FString JumperName = bIsDemoMode ? TEXT("CPU (DEMO)") : TEXT("Ty (Malysz)");
+				FString JumperName = bIsDemoMode ? TEXT("CPU (DEMO)") : CurrentPlayerName;
+				Leaderboard.Add({ JumperName, BestDistance, TotalCompetitionPoints });
+				Leaderboard.Sort([](const FJumpRecord& A, const FJumpRecord& B) {
+					return A.TotalPoints > B.TotalPoints;
+					});
+				SaveRecordsToDisk();
+				if (GEngine)
+				{
+					GEngine->AddOnScreenDebugMessage(-1, 15.0f, FColor::Green,
+						FString::Printf(TEXT("KONIEC KONKURSU (%s): 2. skok %.1f m | SUMA: %.1f pkt! (Zapisano | R = Nowy konkurs)"),
+							*LandingType, JumpDistanceMeters, TotalCompetitionPoints));
+				}
+				CurrentRound = 1;
+				Round1Distance = 0.0f;
+				Round1Points = 0.0f;
 			}
 			ShowLeaderboard();
 		}
 	}
 	else
 	{
-		// Skoczek straci³ kontakt z pod³o¿em (np. przejecha³ próg bez wybicia!)
 		bIsGrounded = false;
-
 		if (CurrentState == EJumperState::InRun)
 		{
-			// Jeœli przejecha³ próg i nie zd¹¿y³ siê wybiæ - przechodzi w spóŸniony lot bez si³y wybicia!
-			CurrentState = EJumperState::InFlight;
-			TakeoffLocation = GetActorLocation();
-			CurrentPitchAngle = -10.0f;
-			if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 2.f, FColor::Red, TEXT("SPOZNIONE WYBICIE!"));
+			FHitResult FloorCheck;
+			FVector StartCheck = GetActorLocation();
+			FVector EndCheck = StartCheck - FVector(0.0f, 0.0f, 150.0f);
+			FCollisionQueryParams Params;
+			Params.AddIgnoredActor(this);
+			if (!GetWorld()->LineTraceSingleByChannel(FloorCheck, StartCheck, EndCheck, ECC_WorldStatic, Params))
+			{
+				CurrentState = EJumperState::InFlight;
+				TakeoffLocation = GetActorLocation();
+				CurrentPitchAngle = -10.0f;
+				if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 2.f, FColor::Red, TEXT("SPOZNIONE WYBICIE!"));
+			}
 		}
 	}
 }
@@ -300,20 +509,30 @@ void ASkiJumper::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent
 	PlayerInputComponent->BindAction("ScoreboardAction", IE_Pressed, this, &ASkiJumper::ShowLeaderboard);
 	PlayerInputComponent->BindAction("GateUpAction", IE_Pressed, this, &ASkiJumper::GateUp);
 	PlayerInputComponent->BindAction("GateDownAction", IE_Pressed, this, &ASkiJumper::GateDown);
+	PlayerInputComponent->BindAction("DemoAction", IE_Pressed, this, &ASkiJumper::ToggleDemoMode);
 	PlayerInputComponent->BindAxis("PitchAxis", this, &ASkiJumper::PitchInput);
+	PlayerInputComponent->BindAction("MainMenuAction", IE_Pressed, this, &ASkiJumper::ReturnToMainMenu);
+
 }
 void ASkiJumper::ActionPressed()
 {
+	if (bIsDemoMode && CurrentState != EJumperState::OnGate)
+	{
+		return;
+	}
 	if (CurrentState == EJumperState::OnGate)
 	{
-		// 1. Ruszenie z belki startowej!
+		if (!bGreenLight)
+		{
+			if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 2.0f, FColor::Red, TEXT("CZERWONE SWIATLO! Zbyt silny wiatr - poczekaj na zielone!"));
+			return;
+		}
 		CurrentState = EJumperState::InRun;
 		Velocity = FVector(300.0f, 0.0f, -150.0f);
 		if (GEngine) GEngine->AddOnScreenDebugMessage(-1, 1.5f, FColor::White, TEXT("START Z BELKI!"));
 	}
 	else if (CurrentState == EJumperState::InRun && bIsGrounded)
 	{
-		// 2. Wybicie dzia³a TYLKO gdy narty dotykaj¹ rozbiegu/progu!
 		CurrentState = EJumperState::InFlight;
 		TakeoffLocation = GetActorLocation();
 		CurrentPitchAngle = -15.0f;
@@ -322,14 +541,13 @@ void ASkiJumper::ActionPressed()
 	}
 	else if (CurrentState == EJumperState::InFlight)
 	{
-		// 3. Przygotowanie telemarku przed l¹dowaniem
-		CurrentPitchAngle = 0.0f;
+		CurrentPitchAngle = -5.0f;
 		bTelemarkPrepared = true;
 	}
 }
 void ASkiJumper::PitchInput(float AxisValue)
 {
-	if (CurrentState == EJumperState::InFlight && AxisValue != 0.0f)
+	if (CurrentState == EJumperState::InFlight && AxisValue != 0.0f && !bIsDemoMode)
 	{
 		CurrentPitchAngle += AxisValue * PitchSensitivity * GetWorld()->GetDeltaSeconds();
 		CurrentPitchAngle = FMath::Clamp(CurrentPitchAngle, -60.0f, 45.0f);
